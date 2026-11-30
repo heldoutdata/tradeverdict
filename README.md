@@ -12,7 +12,7 @@ Status: early (0.1). The cost model, minimum-lot check and CLI work and are test
 pip install git+https://github.com/heldoutdata/tradeverdict
 ```
 
-Python 3.9 or newer. The only dependency is PyYAML.
+Python 3.10 or newer. The only dependency is PyYAML.
 
 ## Quick look
 
