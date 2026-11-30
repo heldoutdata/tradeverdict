@@ -4,7 +4,7 @@ Most backtests charge a flat fee per trade and stop there. A MetaTrader 5 broker
 
 tradeverdict takes a list of closed trades from any source, applies a broker's symbol spec to it, and shows what is left at 1x, 1.5x and 2x costs.
 
-Status: early (0.1). The cost model, minimum-lot check and CLI work and are tested. Monte Carlo drawdown, MT5 report import and a locked pass bar are next.
+Status: early. The cost model, minimum-lot check, Monte Carlo drawdown and CLI work and are tested. MT5 report import and a locked pass bar are next.
 
 ## Install
 
@@ -37,6 +37,22 @@ PF at 2x costs is 0.90 against a bar of 1.2: FAIL
 ```
 
 A profit factor of 1.21 looks fine until you notice that swap alone takes a third of the gross result and a modest rise in costs wipes it out. With `--min-pf` the command exits with code 1 on a fail, so it can gate a CI job.
+
+## Monte Carlo drawdown
+
+The historical drawdown is one path out of many the same trades could have taken. `--mc` replays them thousands of times at the highest stress level:
+
+```
+tradeverdict costs examples/demo_trades.csv --spec examples/demo_spec.yaml --stress 1.5 --mc 5000 --balance 10000
+```
+
+```
+Monte Carlo shuffle   at 1.5x costs, 5000 runs: max DD median 1,060.70, 95th pct 1,647.98 (16.5% of balance)
+Monte Carlo bootstrap at 1.5x costs, 5000 runs: max DD median 1,083.76, 95th pct 2,203.65 (22.0% of balance), runs ending below zero 40%
+historical max DD at 1.5x costs: 848.05
+```
+
+Shuffle keeps the same trades in a new order, so it shows how lucky the historical path was. Bootstrap draws trades with replacement, so it also shows how often an edge this thin ends below zero. Here the real drawdown of 848 sits under the median of both, and four bootstrap runs in ten finish with a loss.
 
 ## Trade list format
 

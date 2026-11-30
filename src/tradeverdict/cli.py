@@ -9,6 +9,7 @@ import sys
 from . import __version__
 from .costs import apply_costs
 from .io import read_trades_csv
+from .montecarlo import drawdown_monte_carlo
 from .spec import SymbolSpec
 from .stats import summarize
 
@@ -41,6 +42,23 @@ def _costs(args: argparse.Namespace) -> int:
     for m, s in rows:
         print(f"{m:>5.2g}x {_fmt(s.spread):>11} {_fmt(s.commission):>11} {_fmt(s.swap):>11} "
               f"{_fmt(s.net):>12} {_fmt(s.profit_factor):>6} {_fmt(s.max_drawdown):>11}")
+    if args.mc:
+        stressed_m, _ = rows[-1]
+        nets = [c.net_pnl for c in sorted(
+            apply_costs(trades, spec, cost_multiplier=stressed_m,
+                        spread_included=args.spread_included),
+            key=lambda c: c.trade.close_time)]
+        print()
+        for method in ("shuffle", "bootstrap"):
+            r = drawdown_monte_carlo(nets, runs=args.mc, seed=args.seed,
+                                     method=method, balance=args.balance)
+            pct = f" ({r.p95_drawdown_pct:.1f}% of balance)" if r.p95_drawdown_pct is not None else ""
+            line = (f"Monte Carlo {method:<9} at {stressed_m:g}x costs, {r.runs} runs: "
+                    f"max DD median {_fmt(r.median_drawdown)}, 95th pct {_fmt(r.p95_drawdown)}{pct}")
+            if method == "bootstrap":
+                line += f", runs ending below zero {r.share_losing_runs:.0%}"
+            print(line)
+        print(f"historical max DD at {stressed_m:g}x costs: {_fmt(rows[-1][1].max_drawdown)}")
     share = base.costs_share_of_gross
     if not math.isnan(share):
         print()
@@ -68,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="gross_pnl already uses bid/ask fills, so skip the spread charge")
     c.add_argument("--min-pf", type=float, default=None,
                    help="fail (exit 1) if PF at the highest stress level is not above this")
+    c.add_argument("--mc", type=int, default=0, metavar="RUNS",
+                   help="Monte Carlo drawdown with this many runs, at the highest stress level")
+    c.add_argument("--seed", type=int, default=0, help="random seed for --mc (default 0)")
+    c.add_argument("--balance", type=float, default=None,
+                   help="starting balance, to show drawdown as a percentage")
     c.set_defaults(func=_costs)
 
     args = p.parse_args(argv)
