@@ -4,7 +4,7 @@ Most backtests charge a flat fee per trade and stop there. A MetaTrader 5 broker
 
 tradeverdict takes a list of closed trades from any source, applies a broker's symbol spec to it, and shows what is left at 1x, 1.5x and 2x costs.
 
-Status: early. The cost model, minimum-lot check, Monte Carlo drawdown and CLI work and are tested. MT5 report import and a locked pass bar are next.
+Status: early (0.2). The cost model, minimum-lot check, Monte Carlo drawdown, MT5 report import and CLI work and are tested. A locked pass bar and a trial ledger are next.
 
 ## Install
 
@@ -66,7 +66,18 @@ A CSV with these columns. Times are broker server time, since that is the clock 
 | gross_pnl | result in account currency before the costs this tool adds |
 | open_price | optional, needed only for interest-mode swaps |
 
-If your results already come from bid/ask fills, as MT5 Strategy Tester results do, pass `--spread-included` so the spread is not charged twice.
+If your results already come from bid/ask fills, as MT5 Strategy Tester results do, pass `--spread-included` so the spread is not charged twice. Under stress the extra half or whole spread is still added, so 1.5x means one and a half spreads in total.
+
+## From an MT5 report
+
+Save a Strategy Tester report (or an account history report) from MT5 as HTML, then:
+
+```
+tradeverdict import-mt5 ReportTester.html -o trades.csv
+tradeverdict costs trades.csv --spec my_spec.yaml --spread-included --mc 5000 --balance 10000
+```
+
+The importer reads the Deals table and pairs entries with exits first in first out per symbol, including partial closes and reversals. It prints what the tester charged in commission and swap, so you can compare it with your spec. If the report holds several symbols, pick one with `--symbol`.
 
 ## Symbol spec
 

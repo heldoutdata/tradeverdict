@@ -74,14 +74,17 @@ def apply_costs(trades: Iterable[Trade], spec: SymbolSpec,
     cost_multiplier scales spread and commission, and scales swap only when
     it is a charge. A swap credit is never inflated by the stress factor.
     Set spread_included=True when gross_pnl already comes from bid/ask
-    fills, as MT5 tester reports do.
+    fills, as MT5 tester reports do. The spread is then charged only for the
+    part of the multiplier above 1x.
     """
     out = []
     for t in trades:
-        spread = 0.0
-        if not spread_included:
-            spread = (spec.spread_points * spec.point * spec.contract_size
-                      * t.lots * spec.profit_to_account) * cost_multiplier
+        one_spread = (spec.spread_points * spec.point * spec.contract_size
+                      * t.lots * spec.profit_to_account)
+        # A result from bid/ask fills has paid one spread already; under
+        # stress only the extra part is charged.
+        spread_factor = cost_multiplier - 1.0 if spread_included else cost_multiplier
+        spread = one_spread * max(spread_factor, 0.0)
         commission = spec.commission_per_lot_rt * t.lots * cost_multiplier
         nights = swap_nights(t.open_time, t.close_time, spec.swap_triple_day)
         swap = nights * _swap_per_night(t, spec)

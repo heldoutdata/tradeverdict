@@ -47,6 +47,11 @@ def test_spread_included_skips_spread():
     assert c.spread == 0
 
 
+def test_spread_included_charges_only_the_extra_under_stress():
+    (c,) = apply_costs([trade()], SPEC, spread_included=True, cost_multiplier=1.5)
+    assert c.spread == pytest.approx(0.5 * 10.0)
+
+
 def test_profit_currency_conversion():
     spec = SymbolSpec.from_dict({**SPEC.__dict__, "profit_to_account": 0.9})
     (c,) = apply_costs([trade(open_day=2, close_day=2)], spec)

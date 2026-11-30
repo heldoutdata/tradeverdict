@@ -8,7 +8,8 @@ import sys
 
 from . import __version__
 from .costs import apply_costs
-from .io import read_trades_csv
+from .io import read_trades_csv, write_trades_csv
+from .mt5_report import read_mt5_report
 from .montecarlo import drawdown_monte_carlo
 from .spec import SymbolSpec
 from .stats import summarize
@@ -71,6 +72,27 @@ def _costs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _import_mt5(args: argparse.Namespace) -> int:
+    rts = read_mt5_report(args.report, symbol=args.symbol)
+    symbols = sorted({t.symbol for t in rts})
+    if len(symbols) > 1:
+        print(f"the report has several symbols ({', '.join(symbols)}); pick one with --symbol",
+              file=sys.stderr)
+        return 2
+    if not rts:
+        print("no closed trades found", file=sys.stderr)
+        return 2
+    write_trades_csv([t.trade for t in rts], args.output)
+    gross = sum(t.trade.gross_pnl for t in rts)
+    comm = sum(t.commission for t in rts)
+    swap = sum(t.swap for t in rts)
+    print(f"{symbols[0]}: {len(rts)} closed trades written to {args.output}")
+    print(f"as reported: profit {_fmt(gross)}, commission {_fmt(comm)}, swap {_fmt(swap)}, "
+          f"net {_fmt(gross + comm + swap)}")
+    print("next: tradeverdict costs", args.output, "--spec YOUR_SPEC.yaml --spread-included")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="tradeverdict",
                                 description="Check a trade list against real broker costs.")
@@ -92,6 +114,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--balance", type=float, default=None,
                    help="starting balance, to show drawdown as a percentage")
     c.set_defaults(func=_costs)
+
+    m = sub.add_parser("import-mt5", help="turn an MT5 tester or history report into a trade CSV")
+    m.add_argument("report", help="report saved from MT5 as HTML")
+    m.add_argument("-o", "--output", default="trades.csv", help="CSV to write (default trades.csv)")
+    m.add_argument("--symbol", default=None, help="keep only this symbol")
+    m.set_defaults(func=_import_mt5)
 
     args = p.parse_args(argv)
     return args.func(args)
