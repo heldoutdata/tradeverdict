@@ -1,0 +1,16 @@
+# Made-up round numbers for a gold-like CFD. They are not any broker's
+# real terms. Copy this file and fill in your own broker's values, or build
+# a spec from MetaTrader 5 with SymbolSpec.from_mt5(mt5.symbol_info("XAUUSD")).
+symbol: DEMO-GOLD
+contract_size: 100        # units per 1.00 lot
+point: 0.01               # smallest price step
+spread_points: 20         # typical spread, in points
+commission_per_lot_rt: 7.0  # round trip, account currency
+swap_mode: points
+swap_long: -60            # points per lot per night
+swap_short: 15
+swap_triple_day: wednesday
+volume_min: 0.01
+volume_step: 0.01
+volume_max: 100
+profit_to_account: 1.0    # profit currency -> account currency
