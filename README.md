@@ -4,7 +4,7 @@ Most backtests charge a flat fee per trade and stop there. A MetaTrader 5 broker
 
 tradeverdict takes a list of closed trades from any source, applies a broker's symbol spec to it, and shows what is left at 1x, 1.5x and 2x costs.
 
-Status: early (0.2). The cost model, minimum-lot check, Monte Carlo drawdown, MT5 report import and CLI work and are tested. A locked pass bar and a trial ledger are next.
+Status: early (0.3). The cost model, minimum-lot check, Monte Carlo drawdown, MT5 report import, data register, run log and CLI work and are tested. A locked pass bar is next.
 
 ## Install
 
@@ -78,6 +78,45 @@ tradeverdict costs trades.csv --spec my_spec.yaml --spread-included --mc 5000 --
 ```
 
 The importer reads the Deals table and pairs entries with exits first in first out per symbol, including partial closes and reversals. It prints what the tester charged in commission and swap, so you can compare it with your spec. If the report holds several symbols, pick one with `--symbol`.
+
+## Held-back data register
+
+Out-of-sample data stops being out of sample the second time you look at it. Memory is a poor record of how many times that was, so tradeverdict keeps one:
+
+```
+tradeverdict data declare oos-2025 --max-opens 1 --description "last year, held back"
+tradeverdict costs oos_trades.csv --spec my_spec.yaml --holdout oos-2025
+```
+
+Every `--holdout` run appends a line to `tradeverdict_data.jsonl` with the time, a note and the SHA-256 of the trade file. The second opening of a slice declared with `--max-opens 1` prints:
+
+```
+oos-2025: opened 2 times, first ..., last ... (limit 1). OVER LIMIT: treat results on this slice as in-sample
+note: the result below cannot count as out-of-sample evidence
+```
+
+A limit cannot be raised by declaring the slice again, and a file whose contents changed between opens is flagged. `tradeverdict data open NAME --file F` logs an opening from your own scripts, and `tradeverdict data status` lists every slice.
+
+## Run log
+
+A strategy that passed after twenty failed variants is a different result from one that passed first time, but only if the twenty failures are still on record. `--log-runs` keeps every run:
+
+```
+tradeverdict costs trades.csv --spec my_spec.yaml --min-pf 1.2 --log-runs runs --label "variant 3"
+tradeverdict runs list runs
+tradeverdict runs verify runs
+```
+
+```
+   1  2026-12-26T01:46:50+00:00  FAIL   first look
+   2  2026-12-26T01:46:50+00:00  PASS   looser bar
+
+FAIL 1, PASS 1, total 2
+```
+
+Each run is its own numbered JSON file with the hashes of the trade and spec files, the results at every cost level and the verdict. Files are opened in exclusive-create mode, so a record is never overwritten. Each record also stores the hash of the one before it. If a run is deleted or a FAIL is edited into a PASS, `runs verify` names the file and exits with code 1.
+
+One gap: removing the newest run leaves a valid chain behind. Commit the runs folder to git, or copy the last hash somewhere else, if that matters to you.
 
 ## Symbol spec
 

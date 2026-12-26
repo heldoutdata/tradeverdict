@@ -8,6 +8,7 @@ import sys
 
 from . import __version__
 from .costs import apply_costs
+from .ledger import DataRegister, RunLog, describe_runs, file_sha256
 from .io import read_trades_csv, write_trades_csv
 from .mt5_report import read_mt5_report
 from .montecarlo import drawdown_monte_carlo
@@ -24,6 +25,13 @@ def _fmt(x: float) -> str:
 
 
 def _costs(args: argparse.Namespace) -> int:
+    if args.holdout:
+        status = DataRegister(args.register).record_open(
+            args.holdout, note=args.label or "costs run", file=args.trades)
+        print(status.describe())
+        if status.over_limit or status.data_changed:
+            print("note: the result below cannot count as out-of-sample evidence")
+        print()
     spec = SymbolSpec.from_yaml(args.spec)
     trades = read_trades_csv(args.trades)
     multipliers = [1.0] + [m for m in args.stress if m != 1.0]
@@ -64,11 +72,69 @@ def _costs(args: argparse.Namespace) -> int:
     if not math.isnan(share):
         print()
         print(f"costs took {share:.0%} of the gross result at 1x")
+    verdict = "NO BAR"
     if args.min_pf is not None:
         worst = rows[-1][1].profit_factor
         verdict = "PASS" if worst > args.min_pf else "FAIL"
         print(f"PF at {rows[-1][0]:g}x costs is {_fmt(worst)} against a bar of {args.min_pf}: {verdict}")
-        return 0 if verdict == "PASS" else 1
+    if args.log_runs:
+        record = RunLog(args.log_runs).append(verdict, label=args.label or "", data={
+            "command": "costs",
+            "trades_file": str(args.trades),
+            "trades_sha256": file_sha256(args.trades),
+            "spec_file": str(args.spec),
+            "spec_sha256": file_sha256(args.spec),
+            "spread_included": args.spread_included,
+            "min_pf": args.min_pf,
+            "holdout": args.holdout,
+            "results": [{"cost_multiplier": m, "trades": s.trades, "gross": s.gross,
+                         "net": s.net, "profit_factor": s.profit_factor,
+                         "max_drawdown": s.max_drawdown} for m, s in rows],
+        })
+        print(f"run {record.seq} logged in {args.log_runs} ({record.verdict})")
+    return 1 if verdict == "FAIL" else 0
+
+
+def _data(args: argparse.Namespace) -> int:
+    reg = DataRegister(args.register)
+    if args.data_cmd == "declare":
+        limit = None if args.max_opens == 0 else args.max_opens
+        reg.declare(args.name, max_opens=limit, description=args.description)
+        print(f"declared {args.name}" + (f", limit {limit} opens" if limit else ", no limit"))
+        return 0
+    if args.data_cmd == "open":
+        st = reg.record_open(args.name, note=args.note, file=args.file)
+        print(st.describe())
+        return 1 if st.over_limit else 0
+    slices = reg.slices()
+    if not slices:
+        print(f"no slices in {args.register}")
+    for st in slices:
+        print(st.describe())
+    return 1 if any(st.over_limit for st in slices) else 0
+
+
+def _runs(args: argparse.Namespace) -> int:
+    log = RunLog(args.folder)
+    if args.runs_cmd == "verify":
+        problems = log.verify()
+        n = len(log.records()) if not problems else None
+        for line in problems:
+            print(line)
+        if problems:
+            print(f"{len(problems)} problem(s): the run history is not complete")
+            return 1
+        print(f"{n} runs, chain intact")
+        return 0
+    records = log.records()
+    for line in describe_runs(records):
+        print(line)
+    counts = log.summary()
+    if counts:
+        print()
+        print(", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + f", total {len(records)}")
+    else:
+        print(f"no runs in {args.folder}")
     return 0
 
 
@@ -113,7 +179,38 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--seed", type=int, default=0, help="random seed for --mc (default 0)")
     c.add_argument("--balance", type=float, default=None,
                    help="starting balance, to show drawdown as a percentage")
+    c.add_argument("--holdout", default=None, metavar="NAME",
+                   help="the trade file is held-back data: log this opening in the register")
+    c.add_argument("--register", default="tradeverdict_data.jsonl",
+                   help="data register file (default tradeverdict_data.jsonl)")
+    c.add_argument("--log-runs", default=None, metavar="FOLDER",
+                   help="keep a permanent record of this run, pass or fail, in FOLDER")
+    c.add_argument("--label", default=None, help="short description stored with the run")
     c.set_defaults(func=_costs)
+
+    d = sub.add_parser("data", help="register of held-back data slices and how often each was opened")
+    d.add_argument("--register", default="tradeverdict_data.jsonl",
+                   help="data register file (default tradeverdict_data.jsonl)")
+    dsub = d.add_subparsers(dest="data_cmd", required=True)
+    dd = dsub.add_parser("declare", help="declare a held-back slice and its limit")
+    dd.add_argument("name")
+    dd.add_argument("--max-opens", type=int, default=1,
+                    help="how many opens are allowed (default 1, 0 for no limit)")
+    dd.add_argument("--description", default="")
+    do = dsub.add_parser("open", help="log that a slice was opened")
+    do.add_argument("name")
+    do.add_argument("--file", default=None, help="data file, hashed to catch changes")
+    do.add_argument("--note", default="")
+    dsub.add_parser("status", help="show every slice and its open count")
+    d.set_defaults(func=_data)
+
+    r = sub.add_parser("runs", help="list or check the permanent run log")
+    rsub = r.add_subparsers(dest="runs_cmd", required=True)
+    rl = rsub.add_parser("list", help="every logged run with its verdict")
+    rl.add_argument("folder")
+    rv = rsub.add_parser("verify", help="check that no run was removed or edited")
+    rv.add_argument("folder")
+    r.set_defaults(func=_runs)
 
     m = sub.add_parser("import-mt5", help="turn an MT5 tester or history report into a trade CSV")
     m.add_argument("report", help="report saved from MT5 as HTML")

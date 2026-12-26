@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tradeverdict"
-version = "0.2.0"
+version = "0.3.0"
 description = "Check whether a trade list survives real MT5 broker costs: spread, commission, swap and minimum lot."
 readme = "README.md"
 license = "MIT"
